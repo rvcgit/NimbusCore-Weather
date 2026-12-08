@@ -76,12 +76,12 @@ CACHE_DIR.mkdir(parents=True, exist_ok=True)
 # ==================== NERD FONT GLYPH DICTIONARIES ====================
 
 ICONS = {
-    "sun": "\ue30d",           # Bright Day Sun
-    "moon": "\ue32b",          # Dusk Time Moon
+    "sun": "\uf185",           # Bright Day Sun
+    "moon": "\uf186",          # Dusk Time Moon
     "partly_day": "\ue21d",    # Clouds with Sun
     "partly_night": "\ue37e",  # Clouds with Moon
     "cloud": "\ue312",         # Dense Clouds
-    "fog": "\ue313",           # Fog/Mist
+    "fog": "\ue30d",           # Fog/Mist
     "drizzle": "\ue239",       # Light Drizzle
     "rain": "\ue239",          # Heavy Rain
     "snow": "\uf2dc",          # Snow Fallback
@@ -152,6 +152,29 @@ def atomic_write(filename, content):
         if os.path.exists(temp_name):
             try: os.unlink(temp_name)
             except OSError: pass
+            
+            
+def atomic_write_snapshot(content):
+    """Safely writes the NimbusCore presentation snapshot."""
+    snapshot_dir = Path.home() / ".local/share/nimbuscore-weather"
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+
+    destination = snapshot_dir / "weather_snapshot.json"
+    fd, temp_name = tempfile.mkstemp(dir=str(snapshot_dir))
+
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(content, file, indent=2, ensure_ascii=False)
+            file.write("\n")
+
+        os.replace(temp_name, destination)
+
+    finally:
+        if os.path.exists(temp_name):
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass            
 
 # END OF PART 3
 
@@ -347,8 +370,49 @@ def main():
         wind_custom_string = f"{wind_speed:.1f} m/s {compass_arr} ({compass_pt})"
         atomic_write("wind_stats", wind_custom_string)
 
-        atomic_write("weather_wind_speed_cache", f"{wind_speed:.1f}")
+    # NimbusCore GNOME presentation snapshot
+        # Available on Unix-like platforms; excluded on Windows and macOS.
+        if platform.system() not in ("Windows", "Darwin"):
 
+            aqi_val = int(us_aqi)
+
+            if aqi_val <= 0:
+                aqi_desc, aqi_icon = "Unknown", "?"
+            elif aqi_val <= 50:
+                aqi_desc, aqi_icon = "Good", "\u25c9"
+            elif aqi_val <= 100:
+                aqi_desc, aqi_icon = "Moderate", "\u224b"
+            elif aqi_val <= 150:
+                aqi_desc, aqi_icon = "Unhealthy for Sensitive Groups", "\u2668"
+            elif aqi_val <= 200:
+                aqi_desc, aqi_icon = "Unhealthy", "\u2623"
+            elif aqi_val <= 300:
+                aqi_desc, aqi_icon = "Very Unhealthy", "\u2623"
+            else:
+                aqi_desc, aqi_icon = "Hazardous", "\u2623"
+
+            snapshot = {
+                "current": {
+                    "temperature": round(temp, 1),
+                    "apparent_temperature": round(apparent_temp, 1),
+                    "weather_icon": icon,
+                    "condition": cond_text,
+                    "weather_code": w_code,
+                    "is_day": is_day
+                },
+                "aqi": {
+                    "value": aqi_val,
+                    "condition": aqi_desc,
+                    "icon": aqi_icon
+                },
+                "wind": wind_custom_string,
+                "forecast": forecast_lines,
+                "moon": m_phase
+            }
+
+            atomic_write_snapshot(snapshot)
+
+        atomic_write("weather_wind_speed_cache", f"{wind_speed:.1f}")
         if os.isatty(1):
             print(f"[SUCCESS] Refreshed all 10 cache blocks inside: {CACHE_DIR}")
 
