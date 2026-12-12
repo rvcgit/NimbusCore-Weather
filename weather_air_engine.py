@@ -140,6 +140,66 @@ def moon_phase():
     else: m_glyph, name = "\ue3c0", "Waning Crescent"
     return f"{m_glyph} {name} ({illumination:.0f}%)"
 
+def lunar_watch():
+    """Reports New Moon and Full Moon only within 48 hours before the event."""
+
+    now = datetime.now(timezone.utc)
+
+    # Known lunar epoch: New Moon, 6 January 2000, 18:14 UTC
+    epoch = datetime(2000, 1, 6, 18, 14, tzinfo=timezone.utc)
+
+    synodic_month = 29.530588853
+    half_month = synodic_month / 2
+    window_seconds = 2 * 86400
+
+    local_now = now.astimezone()
+
+    def event_info(offset_days, event_name, tagline):
+        event_epoch = epoch.timestamp() + (offset_days * 86400)
+        elapsed = (now.timestamp() - event_epoch) / (synodic_month * 86400)
+
+        next_cycle = math.floor(elapsed) + 1
+        event_timestamp = (
+            event_epoch + next_cycle * synodic_month * 86400
+        )
+
+        remaining = event_timestamp - now.timestamp()
+
+        if remaining < 0 or remaining > window_seconds:
+            return None
+
+        event_date = datetime.fromtimestamp(
+            event_timestamp, timezone.utc
+        ).astimezone()
+
+        days = (event_date.date() - local_now.date()).days
+
+        if days <= 0:
+            countdown = "Today"
+        elif days == 1:
+            countdown = "Tomorrow"
+        else:
+            countdown = f"In {days} days"
+
+        return {
+            "event": event_name,
+            "countdown": countdown,
+            "tagline": tagline
+        }
+
+    return {
+        "new_moon": event_info(
+            0,
+            "New Moon",
+            "The night keeps a secret..."
+        ),
+        "full_moon": event_info(
+            half_month,
+            "Full Moon",
+            "Tonight, the Moon takes center stage..."
+        )
+    }
+
 def atomic_write(filename, content):
     """Safely updates target disk files using temporary replacement buffers."""
     destination = CACHE_DIR / filename
@@ -407,7 +467,8 @@ def main():
                 },
                 "wind": wind_custom_string,
                 "forecast": forecast_lines,
-                "moon": m_phase
+                "moon": m_phase,
+                "lunar_watch": lunar_watch()
             }
 
             atomic_write_snapshot(snapshot)
